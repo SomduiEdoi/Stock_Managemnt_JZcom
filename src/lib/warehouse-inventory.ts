@@ -370,12 +370,13 @@ export async function getWarehouseInventoryForUser(
   warehouseCode: string,
   filters: WarehouseInventoryFilters,
   allRows = false,
+  access: "view" | "export" = "view",
 ) {
   const warehouse = await db.assetWarehouse.findFirst({
     select: { code: true, name: true, prefix: true },
     where: { code: warehouseCode, isActive: true },
   });
-  const canView = Boolean(warehouse) && canViewWarehouseForUser(user, warehouseCode);
+  const canView = Boolean(warehouse) && (access === "export" || canViewWarehouseForUser(user, warehouseCode));
   const baseWhere = {
     isActive: true,
     warehouse: { code: warehouseCode },
