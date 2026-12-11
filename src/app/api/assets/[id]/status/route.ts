@@ -12,7 +12,7 @@ type RouteContext = {
 };
 
 const changeStatusSchema = z.object({
-  note: z.string().min(1).max(1000),
+  note: z.string().trim().max(1000).optional().nullable(),
   status: z.nativeEnum(AssetStatus),
 });
 const paramsSchema = z.object({ id: z.string().uuid() });
@@ -24,7 +24,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const body = changeStatusSchema.parse(await readJsonBody(request));
     const asset = await changeAssetStatus(user, {
       assetId: id,
-      note: body.note,
+      note: body.note ?? "",
       toStatus: body.status,
     });
 

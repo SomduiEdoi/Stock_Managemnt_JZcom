@@ -361,8 +361,9 @@ export async function getServerInventoryForUser(
   user: CurrentUser,
   filters: ServerInventoryFilters,
   allRows = false,
+  access: "view" | "export" = "view",
 ) {
-  const canView = canViewWarehouseForUser(user, "SERVER");
+  const canView = access === "export" || canViewWarehouseForUser(user, "SERVER");
   const baseWhere = {
     isActive: true,
     warehouse: { code: "SERVER" },

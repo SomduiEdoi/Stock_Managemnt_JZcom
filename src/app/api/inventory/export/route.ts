@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
-import { requireApiUser, apiJson } from "@/lib/api";
+import { requireApiUser, apiJson, apiErrorResponse } from "@/lib/api";
 import { getServerInventoryForUser, normalizeServerInventoryFilters } from "@/lib/server-inventory";
 import { getNetworkInventoryForUser, normalizeNetworkInventoryFilters } from "@/lib/network-inventory";
 import { getWarehouseInventoryForUser, normalizeWarehouseInventoryFilters } from "@/lib/warehouse-inventory";
+import { db } from "@/lib/db";
 
 function toSearchParams(request: NextRequest) {
   const values: Record<string, string | string[]> = {};
@@ -24,27 +25,35 @@ export async function GET(request: NextRequest) {
       return apiJson({ message: "Warehouse is required." }, { status: 400 });
     }
 
+    // Export access is available to every authenticated user, independently of page access.
+    const warehouse = await db.assetWarehouse.findFirst({
+      where: { code: warehouseCode, isActive: true },
+      select: { id: true },
+    });
+    if (!warehouse) {
+      return apiJson({ message: "Warehouse not found." }, { status: 404 });
+    }
+
     const searchParams = toSearchParams(request);
     delete searchParams.warehouse;
 
     if (warehouseCode === "SERVER") {
       const filters = normalizeServerInventoryFilters(searchParams);
-      const result = await getServerInventoryForUser(user, { ...filters, page: 1 }, true);
+      const result = await getServerInventoryForUser(user, { ...filters, page: 1 }, true, "export");
       return apiJson({ rows: result.rows });
     }
 
     if (warehouseCode === "NETWORK") {
       const filters = normalizeNetworkInventoryFilters(searchParams);
-      const result = await getNetworkInventoryForUser(user, { ...filters, page: 1 }, true);
+      const result = await getNetworkInventoryForUser(user, { ...filters, page: 1 }, true, "export");
       return apiJson({ rows: result.rows });
     }
 
     const filters = normalizeWarehouseInventoryFilters(searchParams);
-    const result = await getWarehouseInventoryForUser(user, warehouseCode, { ...filters, page: 1 }, true);
+    const result = await getWarehouseInventoryForUser(user, warehouseCode, { ...filters, page: 1 }, true, "export");
     return apiJson({ rows: result.rows });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to export inventory.";
-    return apiJson({ message }, { status: 500 });
+    return apiErrorResponse(error);
   }
 }
 

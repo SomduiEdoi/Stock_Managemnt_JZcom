@@ -368,8 +368,9 @@ export async function getNetworkInventoryForUser(
   user: CurrentUser,
   filters: NetworkInventoryFilters,
   allRows = false,
+  access: "view" | "export" = "view",
 ) {
-  const canView = canViewWarehouseForUser(user, "NETWORK");
+  const canView = access === "export" || canViewWarehouseForUser(user, "NETWORK");
   const baseWhere = {
     isActive: true,
     warehouse: { code: "NETWORK" },
