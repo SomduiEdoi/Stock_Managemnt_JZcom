@@ -51,4 +51,9 @@ describe("authenticated cross-warehouse export", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ rows: [] });
   });
+  it("omits image columns from the API export dataset", async () => {
+    mocks.server.mockResolvedValue({ rows: [{ id: "asset", imageRef: "data:image/png;base64,AAAA", asset_image: "url", note: "remark" }] });
+    const response = await GET(request("warehouse=SERVER"));
+    expect(await response.json()).toEqual({ rows: [{ id: "asset", note: "remark" }] });
+  });
 });

@@ -17,6 +17,7 @@ import { assetStatusHexColors, assetStatusLabels } from "@/lib/status-style";
 import { formatWarehouseHeading } from "@/lib/display-labels";
 import { getEffectiveAssetTrackMethod } from "@/lib/asset-tracking";
 import { readInventoryPreferences } from "./inventory-preferences";
+import { buildExcelExportData } from "@/lib/excel-export";
 
 export type RequestableInventoryRow = {
   condition?: "NEW" | "USED";
@@ -266,7 +267,7 @@ function getExportValue(asset: RequestableInventoryRow, columnKey: TableColumnKe
     return asset.availableQuantity;
   }
 
-  return displayValue(getTableColumnValue(asset, columnKey));
+  return getTableColumnValue(asset, columnKey);
 }
 
 function ExcelExportIcon() {
@@ -989,21 +990,13 @@ export function RequestableInventoryTable({
 
     const body = await response.json() as { rows?: RequestableInventoryRow[] };
     const exportRows = body.rows ?? [];
-    // Export is independent from the user's display-column preferences. Keep the
-    // active row filters/search from the request above, but include every known
-    // inventory field and the category-specific specification fields.
-    const exportColumns = normalizeTableColumns([
-      "status",
-      ...(Object.keys(inventoryColumnLabels) as InventoryColumnKey[]),
-      ...customColumns,
-    ]).filter((columnKey) => !["action", "sourceRecord", "sourceSystem"].includes(columnKey));
-    const data = exportRows.map((asset) => Object.fromEntries(
-      exportColumns.map((columnKey) => [
-        getExportColumnLabel(columnKey, customFieldDefinitions),
-        getExportValue(asset, columnKey),
-      ]),
-    ));
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const { data, headers } = buildExcelExportData(
+      exportRows,
+      columns,
+      (key) => getExportColumnLabel(key as TableColumnKey, customFieldDefinitions),
+      (asset, key) => getExportValue(asset, key as TableColumnKey),
+    );
+    const worksheet = XLSX.utils.json_to_sheet(data, { header: headers });
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Inventory");
     const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
