@@ -651,7 +651,7 @@ function StatusChangeConfirmDialog({
 
         <label className="mt-5 block">
           <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-            Remark *
+            Remark
           </span>
           <textarea
             className="mt-2 min-h-24 w-full rounded-md border border-border px-3 py-2 text-sm font-medium outline-none ring-brand-accent/20 transition focus:ring-4"
@@ -677,7 +677,7 @@ function StatusChangeConfirmDialog({
           </button>
           <button
             className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-bold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={isSubmitting || note.trim().length === 0}
+            disabled={isSubmitting}
             onClick={onConfirm}
             type="button"
           >
@@ -798,6 +798,7 @@ export function RequestableInventoryTable({
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [pendingRequests, setPendingRequests] = useState<PendingRequestOption[]>([]);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const columnTriggerRef = useRef<HTMLButtonElement>(null);
   const columnMenuRef = useRef<HTMLDivElement>(null);
@@ -975,13 +976,15 @@ export function RequestableInventoryTable({
 
   async function exportToExcel() {
     setIsExporting(true);
+    setExportError(null);
+    try {
     const params = new URLSearchParams(window.location.search);
     params.set("warehouse", warehouseCode);
     const response = await fetch(`/api/inventory/export?${params.toString()}`);
 
     if (!response.ok) {
-      setIsExporting(false);
-      return;
+      const failure = await response.json().catch(() => ({}));
+      throw new Error(failure.message || `Unable to export inventory (${response.status}).`);
     }
 
     const body = await response.json() as { rows?: RequestableInventoryRow[] };
@@ -1006,7 +1009,11 @@ export function RequestableInventoryTable({
     const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const safeWarehouseName = warehouseLabel.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "") || "Warehouse";
     XLSX.writeFile(workbook, `${safeWarehouseName}_Inventory_${date}.xlsx`);
-    setIsExporting(false);
+    } catch (caught) {
+      setExportError(caught instanceof Error ? caught.message : "Unable to export inventory.");
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   const requestableCount = useMemo(
@@ -1115,10 +1122,6 @@ export function RequestableInventoryTable({
 
     const note = statusNote.trim();
 
-    if (!note) {
-      setStatusError("Remark is required.");
-      return;
-    }
 
     setStatusError(null);
     setIsChangingStatus(true);
@@ -1155,6 +1158,7 @@ export function RequestableInventoryTable({
   return (
     <>
       <section className="overflow-hidden rounded-md border border-border bg-white shadow-sm">
+        {exportError ? <p role="alert" className="border-b border-border bg-red-50 px-5 py-3 text-sm text-red-700">{exportError}</p> : null}
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
             <h2 className="text-xl font-bold text-navy">{formatWarehouseHeading(warehouseLabel)}</h2>

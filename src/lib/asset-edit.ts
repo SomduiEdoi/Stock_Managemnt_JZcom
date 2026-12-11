@@ -500,7 +500,7 @@ async function getAssetEditOptions(user: CurrentUser, currentStatus: AssetStatus
     new Map(
       types
         .map((type) => [
-          `${type.category.warehouse.code}:${type.name}`,
+          JSON.stringify([type.category.warehouse.code, type.category.name, type.name]),
           {
             categoryName: type.category.name,
             code: type.code,
@@ -871,9 +871,6 @@ export async function updateAssetForUser(
         );
       }
 
-      if (input.status !== asset.status && !note) {
-        throw new WorkflowError("Remark is required when changing status.");
-      }
 
       const targetWarehouse = await tx.assetWarehouse.findFirst({
         select: { code: true, id: true, name: true },
@@ -979,9 +976,6 @@ export async function updateAssetForUser(
         trackMethod === AssetTrackMethod.QUANTITY &&
         nextQuantity !== asset.assetQuantity
       ) {
-        if (!note) {
-          throw new WorkflowError("Remark is required when adjusting quantity.");
-        }
 
         await tx.assetStatusHistory.create({
           data: {
@@ -990,7 +984,7 @@ export async function updateAssetForUser(
             changedById: user.id,
             fromStatus: asset.status,
             newQuantity: nextQuantity,
-            note: `${note} - by ${user.name}`,
+            note: note ? `${note} - by ${user.name}` : null,
             previousQuantity: asset.assetQuantity,
             toStatus: input.status,
           },

@@ -1248,7 +1248,7 @@ export async function changeAssetStatus(
   user: CurrentUser,
   input: ChangeAssetStatusInput,
 ) {
-  const note = requireText(input.note, "Note");
+  const note = input.note?.trim() || null;
 
   return db.$transaction(
     async (tx) => {
