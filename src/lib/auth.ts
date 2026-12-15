@@ -5,6 +5,7 @@ import type { WarehousePermission, RoleCode } from "@/lib/permissions";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 
 export type CurrentUser = {
+  mustChangePassword?: boolean;
   provider?: "AD" | "LOCAL";
   azureAdObjectId: string | null;
   id: string;
@@ -36,6 +37,8 @@ async function findActiveUser(userId: string) {
     },
     select: {
       provider: true,
+      mustChangePassword: true,
+      sessionVersion: true,
       azureAdObjectId: true,
       id: true,
       email: true,
@@ -108,6 +111,7 @@ function toCurrentUser(
 
   return {
     provider: user.provider,
+    mustChangePassword: user.provider === "LOCAL" && user.mustChangePassword,
     azureAdObjectId: user.azureAdObjectId,
     id: user.id,
     email: user.email ?? "",
@@ -141,14 +145,16 @@ export async function getUserFromSessionToken(token: string | undefined) {
 
   const user = await findActiveUser(session.userId);
 
-  return user ? toCurrentUser(user) : null;
+  return user && (user.sessionVersion ?? 0) === session.version ? toCurrentUser(user) : null;
 }
 
-export async function getCurrentUser() {
+export async function getCurrentUser(allowPasswordChange = false) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
-  return getUserFromSessionToken(token);
+  const user = await getUserFromSessionToken(token);
+  if (user?.mustChangePassword && !allowPasswordChange) redirect("/change-password");
+  return user;
 }
 
 export async function requireCurrentUser(nextPath = "/dashboard") {

@@ -15,6 +15,10 @@ export async function requireApiUser(request: NextRequest) {
     throw new WorkflowError("Unauthorized.", 401, "UNAUTHORIZED");
   }
 
+  if (user.mustChangePassword && !["/api/auth/change-password", "/api/auth/logout", "/api/auth/me"].includes(request.nextUrl.pathname)) {
+    throw new WorkflowError("Change your password before continuing.", 403, "PASSWORD_CHANGE_REQUIRED");
+  }
+
   return user;
 }
 

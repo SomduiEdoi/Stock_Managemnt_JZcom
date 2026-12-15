@@ -51,7 +51,8 @@ export function LoginForm() {
       return;
     }
 
-    router.replace(getSafeNextPath(searchParams.get("next")));
+    const body = await response.json().catch(() => ({}));
+    router.replace(body.user?.mustChangePassword ? "/change-password" : getSafeNextPath(searchParams.get("next")));
     router.refresh();
   }
 

@@ -8,9 +8,12 @@ import {
   SquarePen,
   Trash2,
   UnlockKeyhole,
+  KeyRound,
 } from "lucide-react";
+import { ResetPasswordDialog } from "./reset-password-dialog";
 
 type UserActionMenuProps = {
+  localUserId?: string;
   isActive: boolean;
   onDelete: () => void;
   onEdit: () => void;
@@ -19,6 +22,7 @@ type UserActionMenuProps = {
 };
 
 export function UserActionMenu({
+  localUserId,
   isActive,
   onDelete,
   onEdit,
@@ -28,6 +32,7 @@ export function UserActionMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const portalMenuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0 });
 
@@ -57,12 +62,12 @@ export function UserActionMenu({
   useLayoutEffect(() => {
     if (!isOpen || !triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const width = 176;
-    const height = 152;
+    const width = localUserId ? 224 : 176;
+    const height = localUserId ? 192 : 152;
     const gap = 8;
     const top = rect.bottom + gap + height <= window.innerHeight ? rect.bottom + gap : Math.max(8, rect.top - height - gap);
     setMenuPosition({ left: Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8), top });
-  }, [isOpen]);
+  }, [isOpen, localUserId]);
 
   function handleClick(action: () => void) {
     setIsOpen(false);
@@ -90,7 +95,7 @@ export function UserActionMenu({
       </button>
 
       {isOpen ? createPortal(
-        <div className="fixed z-[100] w-44 rounded-md border border-border bg-white p-1 shadow-lg" ref={portalMenuRef} style={menuPosition} onClick={(event) => event.stopPropagation()}>
+        <div className={`fixed z-[100] ${localUserId ? "w-56" : "w-44"} rounded-md border border-border bg-white p-1 shadow-lg`} ref={portalMenuRef} style={menuPosition} onClick={(event) => event.stopPropagation()}>
           <button
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold text-navy hover:bg-surface"
             onClick={() => handleClick(onEdit)}
@@ -99,6 +104,8 @@ export function UserActionMenu({
             <SquarePen className="h-4 w-4" />
             Edit
           </button>
+
+          {localUserId ? <button className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold text-navy hover:bg-surface" onClick={() => handleClick(() => setResetOpen(true))} type="button"><KeyRound className="h-4 w-4" />Set / Reset Password</button> : null}
 
           <button
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold text-navy hover:bg-surface"
@@ -123,6 +130,7 @@ export function UserActionMenu({
           </button>
         </div>, document.body,
       ) : null}
+      {resetOpen && localUserId ? <ResetPasswordDialog user={{ id: localUserId, name: userName }} onClose={() => setResetOpen(false)} /> : null}
     </div>
   );
 }
