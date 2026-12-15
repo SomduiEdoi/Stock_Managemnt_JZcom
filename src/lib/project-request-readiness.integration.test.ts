@@ -13,7 +13,8 @@ afterAll(async () => { await client?.$disconnect(); });
 
 describe.skipIf(!enabled)("project dropdown PostgreSQL readiness", () => {
   it("hides incomplete synced projects, exposes completed assignments immediately and hides them again when removed", async () => {
-    if (new URL(process.env.DATABASE_URL!).pathname !== "/stock_audit_test") throw new Error("Requires isolated stock_audit_test database");
+    const databaseName = new URL(process.env.DATABASE_URL!).pathname;
+    if (!["/stock_audit_test", "/stock_ci"].includes(databaseName)) throw new Error("Requires an isolated audit or CI test database");
     const rollback = new Error("EXPECTED_ROLLBACK");
     await expect(client!.$transaction(async (tx) => {
       context.db = tx;

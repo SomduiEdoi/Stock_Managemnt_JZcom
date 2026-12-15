@@ -28,7 +28,6 @@ import {
   assetWorkflowSelect,
   isQuantityAsset,
   isQuantityTransactionItem,
-  requireText,
   transactionItemAssetName,
 } from "./shared";
 import type {
