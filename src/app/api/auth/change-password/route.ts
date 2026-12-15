@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiErrorResponse, apiJson, requireApiUser } from "@/lib/api";
 import { changeLocalPassword, changePasswordSchema } from "@/lib/change-local-password";
 import { readLimitedBody } from "@/lib/upload-limits";
+import { SESSION_COOKIE_NAME, expiredSessionCookieOptions } from "@/lib/session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,6 +19,8 @@ export async function POST(request: NextRequest) {
       throw error;
     }
     await changeLocalPassword(user.id, changePasswordSchema.parse(json));
-    return apiJson({ ok: true });
+    const response = apiJson({ ok: true });
+    response.cookies.set(SESSION_COOKIE_NAME, "", expiredSessionCookieOptions());
+    return response;
   } catch (error) { return apiErrorResponse(error); }
 }

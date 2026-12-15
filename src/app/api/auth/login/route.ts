@@ -46,11 +46,11 @@ export async function POST(request: Request) {
       await db.loginAudit.create({ data: { mode, result: "RATE_LIMITED" } });
       return apiJson({ message: "Too many login attempts. Please try again later.", retryAfter: limit.retryAfter }, { status: 429, headers: { "Retry-After": String(limit.retryAfter) } });
     }
-    let user: { id: string } | null = null;
+    let user: { id: string; sessionVersion?: number } | null = null;
     if (mode === "LOCAL") {
-      const local = await db.user.findUnique({ where: { localUsername: email.toLowerCase(), provider: "LOCAL" }, select: { id: true, passwordHash: true, isActive: true, roles: { select: { role: { select: { code: true } } } } } });
+      const local = await db.user.findUnique({ where: { localUsername: email.toLowerCase(), provider: "LOCAL" }, select: { id: true, sessionVersion: true, passwordHash: true, isActive: true, roles: { select: { role: { select: { code: true } } } } } });
       const valid = Buffer.byteLength(password, "utf8") <= 72 && await compare(password, local?.passwordHash ?? await dummyHash);
-      if (valid && local?.passwordHash && local.isActive && local.roles.some((entry) => ["ADMIN", "STOREMAN", "USER"].includes(entry.role.code))) user = { id: local.id };
+      if (valid && local?.passwordHash && local.isActive && local.roles.some((entry) => ["ADMIN", "STOREMAN", "USER"].includes(entry.role.code))) user = { id: local.id, sessionVersion: local.sessionVersion };
     } else {
       let directoryUser;
       try { directoryUser = await authenticateWithLdap(email, password); }
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
       data: { lastLoginAt: new Date() },
     });
 
-    const token = createSessionToken(user.id);
+    const token = createSessionToken(user.id, Date.now(), user.sessionVersion ?? 0);
     const currentUser = await getUserFromSessionToken(token);
     const response = apiJson({ user: currentUser });
 

@@ -167,6 +167,8 @@ model User {
   name                        String
   email                       String?                      @unique
   passwordHash                String?                      @map("password_hash")
+  mustChangePassword          Boolean                      @default(false) @map("must_change_password")
+  sessionVersion              Int                          @default(0) @map("session_version")
   localUsername               String?                      @unique @map("local_username")
   ldapUsername                String?                      @unique @map("ldap_username")
   ldapUpn                     String?                      @unique @map("ldap_upn")
@@ -435,6 +437,7 @@ model AssetModel {
 }
 
 model Project {
+  serviceHubSourceId String? @unique @map("servicehub_source_id")
   id           String              @id @default(uuid()) @db.Uuid
   name         String
   customerName String              @default("Unknown Customer") @map("customer_name")

@@ -7,6 +7,7 @@ export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 8;
 const sessionPayloadSchema = z
   .object({
     userId: z.string().min(1),
+    version: z.number().int().nonnegative().default(0),
     issuedAt: z.number().int().nonnegative().safe(),
     expiresAt: z.number().int().nonnegative().safe(),
   })
@@ -48,9 +49,10 @@ function signaturesMatch(actual: string, expected: string) {
   );
 }
 
-export function createSessionToken(userId: string, now = Date.now()) {
+export function createSessionToken(userId: string, now = Date.now(), version = 0) {
   const payload = encodePayload({
     userId,
+    version,
     issuedAt: now,
     expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000,
   });

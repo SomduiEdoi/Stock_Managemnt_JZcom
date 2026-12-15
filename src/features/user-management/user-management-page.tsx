@@ -1187,6 +1187,7 @@ function UserTable({
                 </td>
                 <td className="px-5 py-4">
                   <UserActionMenu
+                    localUserId={user.provider === "LOCAL" ? user.id : undefined}
                     isActive={user.isActive}
                     onDelete={() => onOpenDialog({ type: "DELETE", user })}
                     onEdit={() => onOpenDialog({ type: "EDIT", user })}

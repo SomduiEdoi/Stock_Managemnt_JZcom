@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { hasRole } from "@/lib/permissions";
 import { WorkflowError } from "@/lib/workflow";
 import { formatTransactionReference } from "@/lib/transaction-reference";
+import { createProjectIdAllocator, lockProjectWrites } from "./project-number";
 
 export type ProjectUserOption = {
   email: string;
@@ -88,12 +89,8 @@ function requireText(value: string | null | undefined, label: string) {
     throw new WorkflowError(`${label} is required.`);
   }
 
-  if (/[^\x00-\x7F]/.test(text)) {
-    throw new WorkflowError(`${label} must use English text only.`);
-  }
-
-  if (text.length > 80) {
-    throw new WorkflowError(`${label} must be 80 characters or fewer.`);
+  if (text.length > 10000) {
+    throw new WorkflowError(`${label} must be 10000 characters or fewer.`);
   }
 
   return text;
@@ -193,7 +190,6 @@ async function assertUserOptions(userIds: string[]) {
 function normalizeCreateProjectInput(input: UpsertProjectInput) {
   const name = requireText(input.name, "Project name");
   const customerName = requireText(input.customerName, "Customer name");
-  const projectId = requireText(input.projectId, "Project ID").toUpperCase();
   const leadUserIds = [...new Set([...(input.leadUserIds ?? []), input.leadUserId].filter(Boolean) as string[])];
 
   if (leadUserIds.length === 0) {
@@ -207,7 +203,7 @@ function normalizeCreateProjectInput(input: UpsertProjectInput) {
 
   const memberUserIds = [...new Set(input.memberUserIds.filter((id) => id && !leadUserIds.includes(id)))];
 
-  return { leadUserIds, memberUserIds, name, customerName, projectId, status };
+  return { leadUserIds, memberUserIds, name, customerName, status };
 }
 
 function normalizeUpdateProjectInput(input: UpsertProjectInput) {
@@ -257,22 +253,17 @@ export async function createProjectForAdmin(user: CurrentUser, input: UpsertProj
   const clean = normalizeCreateProjectInput(input);
   await assertUserOptions([...clean.leadUserIds, ...clean.memberUserIds]);
 
-  const duplicate = await db.project.findFirst({
-    select: { id: true },
-    where: { projectId: clean.projectId },
-  });
-
-  if (duplicate) {
-    throw new WorkflowError("Project ID already exists.", 409, "DUPLICATE_PROJECT");
-  }
-
   const project = await db.$transaction(async (tx) => {
+    await lockProjectWrites(tx);
+    const duplicate = await tx.project.findFirst({ where: { name: clean.name, customerName: clean.customerName }, select: { id: true } });
+    if (duplicate) throw new WorkflowError("A project with this name and customer already exists.", 409, "DUPLICATE_PROJECT");
+    const allocate = await createProjectIdAllocator(tx);
     const created = await tx.project.create({
       data: {
         leadUserId: clean.leadUserIds[0],
         name: clean.name,
         customerName: clean.customerName,
-        projectId: clean.projectId,
+        projectId: allocate(),
         status: hasRole(user, "ADMIN") || clean.leadUserIds.includes(user.id) ? clean.status : ProjectStatus.PENDING_APPROVAL,
       },
       select: { id: true },

@@ -4,10 +4,9 @@ import { clsx } from "clsx";
 
 type TablePaginationProps = {
   currentPage: number;
-  hrefForPage: (page: number) => string;
   summary?: string;
   totalPages: number;
-};
+} & ({ hrefForPage: (page: number) => string; onPageChange?: never } | { hrefForPage?: never; onPageChange: (page: number) => void });
 
 function clampPage(page: number, totalPages: number) {
   return Math.min(Math.max(1, page), Math.max(1, totalPages));
@@ -53,19 +52,26 @@ function PageLink({
   children,
   disabled = false,
   href,
+  onClick,
+  label,
 }: {
   children: React.ReactNode;
   disabled?: boolean;
   href: string;
+  onClick?: () => void;
+  label?: string;
 }) {
+  const className = clsx(
+    "-ml-px inline-flex h-9 min-w-9 items-center justify-center border border-border bg-white px-2 text-sm font-bold text-navy transition first:ml-0 first:rounded-l-sm last:rounded-r-sm sm:h-12 sm:min-w-12 sm:px-4 sm:text-base",
+    !disabled && "hover:bg-surface hover:text-brand-accent",
+    disabled && "pointer-events-none cursor-not-allowed opacity-45",
+  );
+  if (onClick) return <button type="button" aria-label={label} disabled={disabled} className={className} onClick={onClick}>{children}</button>;
   return (
     <Link
       aria-disabled={disabled}
-      className={clsx(
-        "-ml-px inline-flex h-12 min-w-12 items-center justify-center border border-border bg-white px-4 text-base font-bold text-navy transition first:ml-0 first:rounded-l-sm last:rounded-r-sm",
-        !disabled && "hover:bg-surface hover:text-brand-accent",
-        disabled && "pointer-events-none cursor-not-allowed opacity-45",
-      )}
+      aria-label={label}
+      className={className}
       href={href}
     >
       {children}
@@ -77,7 +83,7 @@ function ActivePage({ page }: { page: number }) {
   return (
     <span
       aria-current="page"
-      className="relative z-[1] -ml-px inline-flex h-12 min-w-12 items-center justify-center border border-ink bg-ink px-4 text-base font-bold text-white first:ml-0 first:rounded-l-sm last:rounded-r-sm"
+      className="relative z-[1] -ml-px inline-flex h-9 min-w-9 items-center justify-center border border-ink bg-ink px-2 text-sm font-bold text-white first:ml-0 first:rounded-l-sm last:rounded-r-sm sm:h-12 sm:min-w-12 sm:px-4 sm:text-base"
     >
       {page.toLocaleString("en-US")}
     </span>
@@ -89,6 +95,7 @@ export function TablePagination({
   hrefForPage,
   summary,
   totalPages,
+  onPageChange,
 }: TablePaginationProps) {
   const lastPage = Math.max(1, totalPages);
 
@@ -101,17 +108,17 @@ export function TablePagination({
   const pageSummary = summary ?? `Page ${page.toLocaleString("en-US")} of ${lastPage.toLocaleString("en-US")}`;
 
   return (
-    <footer className="flex justify-center py-5 text-sm text-muted-foreground">
+    <footer className="flex max-w-full justify-center overflow-x-auto py-5 text-sm text-muted-foreground">
       <p className="sr-only">{pageSummary}</p>
-      <nav aria-label="Pagination" className="inline-flex items-center shadow-sm">
-        <PageLink disabled={page <= 1} href={hrefForPage(clampPage(page - 1, lastPage))}>
+      <nav aria-label="Pagination" className="inline-flex shrink-0 items-center shadow-sm">
+        <PageLink label="Previous page" disabled={page <= 1} href={hrefForPage?.(clampPage(page - 1, lastPage)) ?? "#"} onClick={onPageChange ? () => onPageChange(clampPage(page - 1, lastPage)) : undefined}>
           <ChevronLeft className="h-5 w-5" />
         </PageLink>
 
         {items.map((item, index) =>
           item === "ellipsis" ? (
             <span
-              className="-ml-px inline-flex h-12 min-w-12 items-center justify-center border border-border bg-white px-4 text-base font-bold text-navy"
+              className="-ml-px inline-flex h-9 min-w-9 items-center justify-center border border-border bg-white px-2 text-sm font-bold text-navy sm:h-12 sm:min-w-12 sm:px-4 sm:text-base"
               key={`ellipsis-${index}`}
             >
               ...
@@ -119,13 +126,13 @@ export function TablePagination({
           ) : item === page ? (
             <ActivePage key={item} page={item} />
           ) : (
-            <PageLink href={hrefForPage(item)} key={item}>
+            <PageLink label={`Go to page ${item}`} href={hrefForPage?.(item) ?? "#"} onClick={onPageChange ? () => onPageChange(item) : undefined} key={item}>
               {item.toLocaleString("en-US")}
             </PageLink>
           ),
         )}
 
-        <PageLink disabled={page >= lastPage} href={hrefForPage(clampPage(page + 1, lastPage))}>
+        <PageLink label="Next page" disabled={page >= lastPage} href={hrefForPage?.(clampPage(page + 1, lastPage)) ?? "#"} onClick={onPageChange ? () => onPageChange(clampPage(page + 1, lastPage)) : undefined}>
           <ChevronRight className="h-5 w-5" />
         </PageLink>
       </nav>

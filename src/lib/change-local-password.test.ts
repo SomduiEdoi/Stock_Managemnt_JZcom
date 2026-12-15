@@ -15,7 +15,7 @@ describe("self-service Local password changes", () => {
     await changeLocalPassword("session-user", input);
     expect(mocks.compare).toHaveBeenCalledWith(input.currentPassword, "old-hash");
     expect(mocks.hash).toHaveBeenCalledWith(input.newPassword, 12);
-    expect(mocks.update).toHaveBeenCalledWith({ where: { id: "session-user", provider: "LOCAL", isActive: true, passwordHash: "old-hash" }, data: { passwordHash: "new-hash" } });
+    expect(mocks.update).toHaveBeenCalledWith({ where: { id: "session-user", provider: "LOCAL", isActive: true, passwordHash: "old-hash" }, data: { passwordHash: "new-hash", mustChangePassword: false, sessionVersion: { increment: 1 } } });
     expect(mocks.audit).toHaveBeenCalledWith({ data: { userId: "session-user", mode: "LOCAL", result: "PASSWORD_CHANGED" } });
   });
   it.each([{ provider: "AD", isActive: true }, { provider: "LOCAL", isActive: false }, null])("rejects unavailable/non-local accounts %j", async (account) => { mocks.find.mockResolvedValue(account); await expect(changeLocalPassword("user", input)).rejects.toMatchObject({ statusCode: 403 }); expect(mocks.update).not.toHaveBeenCalled(); });

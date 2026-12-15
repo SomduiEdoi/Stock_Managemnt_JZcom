@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isProjectReadyForRequest } from "@/lib/project-request-readiness";
 import { assertCanRequestWarehouse, hasAnyRole } from "@/lib/permissions";
 import {
   getInitialTransactionStatus,
@@ -108,9 +109,9 @@ async function findProjectForRequest(
     select: {
       id: true,
       leadUserId: true,
+      serviceHubSourceId: true,
       members: {
-        select: { userId: true },
-        where: { userId: user.id },
+        select: { userId: true, projectTag: true },
       },
       name: true,
     },
@@ -124,9 +125,13 @@ async function findProjectForRequest(
     );
   }
 
+  if (!isProjectReadyForRequest(project)) {
+    throw new WorkflowError("Project requires at least one lead and one team member before requesting assets.", 403, "PROJECT_NOT_READY");
+  }
+
   const canBypassParticipation = hasAnyRole(user, ["ADMIN", "STOREMAN"]);
   const isParticipant =
-    project.leadUserId === user.id || project.members.length > 0;
+    project.leadUserId === user.id || project.members.some((member) => member.userId === user.id);
 
   if (!canBypassParticipation && !isParticipant) {
     throw new WorkflowError(

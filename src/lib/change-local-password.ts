@@ -24,7 +24,7 @@ export async function changeLocalPassword(userId: string, input: z.infer<typeof 
   const passwordHash = await hash(data.newPassword, 12);
   await db.$transaction(async (tx) => {
     // Compare-and-swap prevents an overlapping request from overwriting a newer password.
-    const updated = await tx.user.updateMany({ where: { id: userId, provider: "LOCAL", isActive: true, passwordHash: user.passwordHash }, data: { passwordHash } });
+    const updated = await tx.user.updateMany({ where: { id: userId, provider: "LOCAL", isActive: true, passwordHash: user.passwordHash }, data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } } });
     if (updated.count !== 1) throw new WorkflowError("Account changed. Refresh and try again.", 409, "ACCOUNT_CHANGED");
     await tx.loginAudit.create({ data: { userId, mode: "LOCAL", result: "PASSWORD_CHANGED" } });
     await tx.loginThrottle.deleteMany({ where: { key: limit.accountKey } });

@@ -19,6 +19,7 @@ export type SearchComboboxCategory = {
 };
 
 type SearchComboboxProps = {
+  preFiltered?: boolean;
   categories?: SearchComboboxCategory[];
   className?: string;
   defaultValue?: string;
@@ -78,6 +79,7 @@ export function SearchCombobox({
   placeholder,
   suggestions,
   value,
+  preFiltered = false,
 }: SearchComboboxProps) {
   const isControlled = value !== undefined;
   const [internalValue, setInternalValue] = useState(defaultValue);
@@ -94,11 +96,12 @@ export function SearchCombobox({
     const normalizedQuery = normalize(currentValue);
     return uniqueSuggestions(
       suggestions.filter((suggestion) => {
+        if (preFiltered) return true;
         if (!normalizedQuery) return true;
         return suggestionText(suggestion).toLowerCase().includes(normalizedQuery);
       }),
     ).slice(0, 12);
-  }, [currentValue, suggestions]);
+  }, [currentValue, suggestions, preFiltered]);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
