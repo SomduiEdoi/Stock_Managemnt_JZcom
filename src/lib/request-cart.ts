@@ -4,6 +4,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { getVisibleWarehouseCodesForUser } from "@/lib/assets";
 import { db } from "@/lib/db";
 import { canRequestAssetsForUser, hasAnyRole } from "@/lib/permissions";
+import { requestProjectReadinessWhere } from "@/lib/project-request-readiness";
 
 export type RequestCartProject = {
   customerName: string;
@@ -31,6 +32,7 @@ export async function getRequestProjectsForUser(user: CurrentUser): Promise<Requ
     select: { customerName: true, id: true, name: true, projectId: true },
     where: {
       status: "ACTIVE",
+      AND: [requestProjectReadinessWhere],
       ...(bypassParticipation
         ? {}
         : {
