@@ -3,7 +3,7 @@ import { confirmDestructiveAction } from "@/components/form/confirm-destructive-
 
 import { formatProjectLabel } from "@/lib/project-label";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   BriefcaseBusiness,
@@ -16,11 +16,13 @@ import {
   Trash2,
   UserCheck,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { SearchCombobox } from "@/components/form/search-combobox";
 import { SearchableDropdown } from "@/components/form/searchable-dropdown";
 import { TablePagination } from "@/components/table/table-pagination";
 import type { ProjectRow, ProjectTransactionHistoryRow, ProjectUserOption } from "@/lib/project-management";
+import { filterProjectList, paginateProjectList, type ProjectStatusFilter } from "./project-list";
 
 type ProjectStatus = "ACTIVE" | "PENDING_APPROVAL" | "CLOSED";
 
@@ -272,6 +274,19 @@ function ProjectFormModal({
   const [form, setForm] = useState(initialState);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoadingId, setIsLoadingId] = useState(mode === "ADD");
+
+  useEffect(() => {
+    if (mode !== "ADD") return;
+    let active = true;
+    fetch("/api/projects/next-id", { cache: "no-store" }).then(async (response) => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? "Unable to generate Project ID.");
+      if (active) setForm((current) => ({ ...current, projectId: body.projectId }));
+    }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : "Unable to generate Project ID."); })
+      .finally(() => { if (active) setIsLoadingId(false); });
+    return () => { active = false; };
+  }, [mode]);
 
   function setField<Key extends keyof ProjectFormState>(
     key: Key,
@@ -302,7 +317,7 @@ function ProjectFormModal({
           memberUserIds: form.memberUserIds,
           name: form.name.trim(),
           customerName: form.customerName.trim(),
-          projectId: form.projectId.trim().toUpperCase(),
+          ...(mode === "EDIT" ? { projectId: form.projectId } : {}),
           status: form.status,
         }),
         headers: { "Content-Type": "application/json" },
@@ -345,8 +360,9 @@ function ProjectFormModal({
         <Field label="Project ID" required>
           <input
             className={inputClass()}
-            disabled={mode === "EDIT"}
-            onChange={(event) => setField("projectId", event.target.value.toUpperCase())}
+            readOnly
+            title={mode === "ADD" ? "Preview; the final Project ID is assigned when saved." : undefined}
+            placeholder={isLoadingId ? "Generating..." : ""}
             type="text"
             value={form.projectId}
           />
@@ -405,7 +421,7 @@ function ProjectFormModal({
         </button>
         <button
           className="h-11 rounded-md bg-navy px-4 text-sm font-bold text-white hover:bg-navy/90 disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isLoadingId || !form.projectId}
           onClick={handleSave}
           type="button"
         >
@@ -777,45 +793,56 @@ export function ProjectManagementPage({
   canCreate,
   initialProjects,
   userOptions,
+  syncEnabled = false,
 }: {
   canCreate: boolean;
   initialProjects: ProjectRow[];
   userOptions: ProjectUserOption[];
+  syncEnabled?: boolean;
 }) {
   const router = useRouter();
   const [projects, setProjects] = useState(initialProjects);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("ALL");
+  const [page, setPage] = useState(1);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const syncPending = useRef(false);
+  const [syncNotice, setSyncNotice] = useState<{ message: string; error: boolean } | null>(null);
 
-  const searchSuggestions = useMemo(() => projects.flatMap((project) => [
-    { category: "PROJECT", label: formatProjectLabel(project), searchText: `${project.projectId ?? ""} ${project.customerName} ${project.leads.map((lead) => lead.name).join(" ")}`, value: project.name },
-    ...(project.projectId ? [{ category: "ID", label: project.projectId, searchText: project.name, value: project.projectId }] : []),
-    ...(project.leads.map((lead) => ({ category: "LEAD", label: lead.name, searchText: `${lead.email} ${project.name}`, value: lead.name }))),
-    ...project.members.map((member) => ({ category: "MEMBER", label: member.name, searchText: `${member.email} ${project.name}`, value: member.name })),
-  ]), [projects]);
+  useEffect(() => { setProjects(initialProjects); }, [initialProjects]);
 
-  const filteredProjects = useMemo(() => {
-    const search = query.trim().toLowerCase();
+  const syncProjects = useCallback(async () => {
+    if (syncPending.current) return;
+    syncPending.current = true;
+    setIsSyncing(true);
+    try {
+      const response = await fetch("/api/projects/sync", { method: "POST" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.message ?? "Unable to sync projects.");
+      setProjects(body.projects);
+      setSyncNotice({ message: `ServiceHub synced: ${body.summary.created} added, ${body.summary.updated} updated.`, error: false });
+    } catch (caught) {
+      setSyncNotice({ message: caught instanceof Error ? caught.message : "Unable to sync projects.", error: true });
+    } finally { syncPending.current = false; setIsSyncing(false); }
+  }, []);
 
-    if (!search) {
-      return projects;
-    }
+  useEffect(() => {
+    if (!syncEnabled) return;
+    const timer = window.setTimeout(() => { void syncProjects(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [syncEnabled, syncProjects]);
 
-    return projects.filter((project) =>
-      [
-        project.name,
-        project.customerName,
-        project.projectId ?? "",
-        project.leads.map((lead) => lead.name).join(" "),
-        project.leads.map((lead) => lead.email).join(" "),
-        project.status,
-        ...project.members.flatMap((member) => [member.name, member.email]),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(search),
-    );
-  }, [projects, query]);
+  useEffect(() => {
+    if (!syncNotice || syncNotice.error) return;
+    const timer = window.setTimeout(() => setSyncNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [syncNotice]);
+
+  const filteredProjects = useMemo(() => filterProjectList(projects, query, statusFilter, "ALL"), [projects, query, statusFilter]);
+  const pagination = useMemo(() => paginateProjectList(filteredProjects, page), [filteredProjects, page]);
+  useEffect(() => { setPage((current) => Math.min(current, pagination.totalPages)); }, [pagination.totalPages]);
+  const searchSuggestions = useMemo(() => filteredProjects.map((project) => ({ label: formatProjectLabel(project), value: project.name })), [filteredProjects]);
 
   const activeCount = projects.filter((project) => project.status === "ACTIVE").length;
   const closedCount = projects.filter((project) => project.status === "CLOSED").length;
@@ -836,6 +863,7 @@ export function ProjectManagementPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {syncNotice ? <div role={syncNotice.error ? "alert" : "status"} className={`fixed right-4 top-4 z-[110] flex w-[calc(100%_-_2rem)] max-w-md items-center gap-3 rounded-md border bg-white p-4 shadow-lg ${syncNotice.error ? "border-status-fail text-status-fail" : "border-status-ready text-navy"}`}><p className="min-w-0 flex-1 break-words text-sm font-semibold">{syncNotice.message}</p><button type="button" title="Dismiss" aria-label="Dismiss notification" onClick={() => setSyncNotice(null)}><X className="h-4 w-4" /></button></div> : null}
       <section className="grid gap-4 md:grid-cols-3">
         <MetricCard
           detail="All tracked projects"
@@ -857,22 +885,22 @@ export function ProjectManagementPage({
         />
       </section>
 
-      <section className="grid gap-3 rounded-md border border-border bg-white p-4 shadow-sm lg:grid-cols-[1fr_auto]">
+      <section className="grid gap-3 rounded-md border border-border bg-white p-4 shadow-sm xl:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_150px]">
         <SearchCombobox
-          categories={[
-            { label: "All", value: "ALL" },
-            { label: "Project", value: "PROJECT" },
-            { label: "Customer", value: "CUSTOMER" },
-            { label: "ID", value: "ID" },
-            { label: "Lead", value: "LEAD" },
-            { label: "Member", value: "MEMBER" },
-          ]}
-          onChange={setQuery}
-          placeholder="Search project name, project id, lead, member"
+          onChange={(value) => { setQuery(value); setPage(1); }}
+          placeholder="Search projects, customers, leads or team members"
           suggestions={searchSuggestions}
+          preFiltered
           value={query}
         />
+          <SearchableDropdown ariaLabel="Project status filter" value={statusFilter} onChange={(value) => { setStatusFilter((value || "ALL") as ProjectStatusFilter); setPage(1); }} options={[
+            { label: "All projects", value: "ALL" }, { label: "Active", value: "ACTIVE" }, { label: "Closed", value: "CLOSED" },
+          ]} />
+        </div>
 
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-border bg-white px-4 text-sm font-bold text-navy hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50" type="button" onClick={() => void syncProjects()} disabled={!syncEnabled || isSyncing} title={!syncEnabled ? "ServiceHub sync is disabled or not configured." : undefined}><RefreshCw className={`h-4 w-4 ${isSyncing ? "animate-spin" : ""}`} />{isSyncing ? "Syncing..." : "Sync from ServiceHub"}</button>
         {canCreate ? (
           <button
             className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-bold text-white shadow-sm hover:bg-navy/90"
@@ -883,6 +911,7 @@ export function ProjectManagementPage({
             Add Project
           </button>
         ) : null}
+        </div>
       </section>
 
       <section className="overflow-hidden rounded-md border border-border bg-white shadow-sm">
@@ -900,7 +929,7 @@ export function ProjectManagementPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredProjects.map((project) => (
+              {pagination.rows.map((project) => (
               <tr className="cursor-pointer align-middle transition hover:bg-gray-50" key={project.id} onClick={() => setDialog({ project, type: "DETAIL" })}>
                   <td className="truncate px-5 py-4 font-bold text-navy" title={project.name}><button className="text-left hover:text-brand-accent" onClick={() => setDialog({ project, type: "DETAIL" })} type="button">{project.name}</button></td>
                   <td className="truncate px-5 py-4 font-semibold text-ink" title={project.customerName}>{project.customerName}</td>
@@ -954,12 +983,10 @@ export function ProjectManagementPage({
         ) : null}
       </section>
 
-      <TablePagination
-        currentPage={1}
-        hrefForPage={() => "#"}
-        summary={`Showing ${filteredProjects.length.toLocaleString("en-US")} of ${projects.length.toLocaleString("en-US")} projects`}
-        totalPages={1}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p aria-live="polite" className="text-sm text-muted-foreground">Showing {pagination.from.toLocaleString("en-US")}–{pagination.to.toLocaleString("en-US")} of {pagination.total.toLocaleString("en-US")} projects</p>
+        <TablePagination currentPage={pagination.page} onPageChange={setPage} totalPages={pagination.totalPages} />
+      </div>
 
       {dialog?.type === "ADD" ? (
         <ProjectFormModal

@@ -1,7 +1,7 @@
-import { apiJson } from "@/lib/api";
+import { apiJson, requireApiUser } from "@/lib/api";
+import { NextRequest } from "next/server";
 import { ProjectStatus } from "@prisma/client";
 import { z } from "zod";
-import { requireCurrentUser } from "@/lib/auth";
 import { createProjectForAdmin } from "@/lib/project-management";
 import { PermissionError } from "@/lib/permissions";
 import { WorkflowError } from "@/lib/workflow";
@@ -12,7 +12,7 @@ const projectSchema = z.object({
   memberUserIds: z.array(z.string().trim().uuid()).default([]),
   name: z.string().trim().min(1, "Project name is required."),
   customerName: z.string().trim().min(1, "Customer name is required."),
-  projectId: z.string().trim().min(1, "Project ID is required."),
+  projectId: z.string().optional(),
   status: z.nativeEnum(ProjectStatus).optional(),
 });
 
@@ -32,9 +32,9 @@ function errorResponse(error: unknown) {
   throw error;
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
-    const user = await requireCurrentUser("/project");
+    const user = await requireApiUser(request);
     const body = projectSchema.parse(await request.json());
     const project = await createProjectForAdmin(user, body);
 

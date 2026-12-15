@@ -437,6 +437,7 @@ model AssetModel {
 }
 
 model Project {
+  serviceHubSourceId String? @unique @map("servicehub_source_id")
   id           String              @id @default(uuid()) @db.Uuid
   name         String
   customerName String              @default("Unknown Customer") @map("customer_name")
