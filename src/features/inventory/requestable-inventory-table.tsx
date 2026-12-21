@@ -2,9 +2,8 @@
 import { confirmDestructiveAction } from "@/components/form/confirm-destructive-action";
 
 import { AssetStatus } from "@prisma/client";
-import { CheckCircle2, ChevronDown, Columns3, Loader2, Package, Pin, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronDown, Columns3, Loader2, Package, Pin, Star, Trash2, X } from "lucide-react";
 import { useDismiss } from "@/hooks/use-dismiss";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { createPortal } from "react-dom";
@@ -18,6 +17,7 @@ import { formatWarehouseHeading } from "@/lib/display-labels";
 import { getEffectiveAssetTrackMethod } from "@/lib/asset-tracking";
 import { readInventoryPreferences } from "./inventory-preferences";
 import { buildExcelExportData } from "@/lib/excel-export";
+import { buildInventorySortHref, type InventorySortBy } from "@/lib/inventory-sort";
 
 export type RequestableInventoryRow = {
   condition?: "NEW" | "USED";
@@ -53,15 +53,7 @@ export type RequestableInventoryRow = {
 
 type SortDirection = "asc" | "desc";
 
-type SortKey =
-  | "availability"
-  | "brand"
-  | "category"
-  | "model"
-  | "serialNo"
-  | "status"
-  | "stockCode"
-  | "type";
+type SortKey = InventorySortBy;
 
 
 type InventoryColumnKey =
@@ -143,7 +135,6 @@ type RequestableInventoryTableProps = {
   warehouseLabel: string;
   categoryName?: string;
   rows: RequestableInventoryRow[];
-  sortLinks?: Partial<Record<SortKey, { asc: string; desc: string }>>;
   customFieldDefinitions?: Array<{ key: string; label: string; unit: string | null }>;
 };
 
@@ -771,6 +762,7 @@ function StatusMenuCell({
 }
 
 export function RequestableInventoryTable({
+  activeSort,
   canDelete,
   canChangeStatus,
   canRecommend,
@@ -779,7 +771,6 @@ export function RequestableInventoryTable({
   warehouseLabel,
   canRequest,
   rows,
-  sortLinks,
   customFieldDefinitions = [],
   categoryName,
 }: RequestableInventoryTableProps) {
@@ -794,7 +785,6 @@ export function RequestableInventoryTable({
   const [statusChange, setStatusChange] = useState<StatusChangeTarget | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusMenuAssetId, setStatusMenuAssetId] = useState<string | null>(null);
-  const [openSortKey, setOpenSortKey] = useState<SortKey | null>(null);
   const [statusNote, setStatusNote] = useState("");
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [pendingRequests, setPendingRequests] = useState<PendingRequestOption[]>([]);
@@ -803,9 +793,7 @@ export function RequestableInventoryTable({
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const columnTriggerRef = useRef<HTMLButtonElement>(null);
   const columnMenuRef = useRef<HTMLDivElement>(null);
-  const sortMenuRef = useRef<HTMLTableCellElement>(null);
   useDismiss(columnMenuOpen, () => setColumnMenuOpen(false), [columnTriggerRef, columnMenuRef]);
-  useDismiss(openSortKey !== null, () => setOpenSortKey(null), [sortMenuRef]);
   const [columnMenuPosition, setColumnMenuPosition] = useState({ left: 0, top: 0 });
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [selectedColumns, setSelectedColumns] = useState<TableColumnKey[]>([]);
@@ -1201,11 +1189,19 @@ export function RequestableInventoryTable({
             <thead className="bg-surface text-xs uppercase text-muted-foreground">
               <tr>
                 {columns.map((columnKey) => (
-                  <th ref={openSortKey === columnKey ? sortMenuRef : undefined} className={`relative whitespace-nowrap px-5 py-4 font-bold ${columnKey === "status" ? "sticky left-0 z-20 bg-surface" : columnKey === "action" ? "sticky right-0 z-20 bg-surface" : ""}`} key={columnKey}>
+                  <th aria-sort={columnKey === "action" || columnKey === "image" ? undefined : activeSort?.by === columnKey ? activeSort.direction === "asc" ? "ascending" : "descending" : "none"} className={`relative whitespace-nowrap px-5 py-4 font-bold ${columnKey === "status" ? "sticky left-0 z-20 bg-surface" : columnKey === "action" ? "sticky right-0 z-20 bg-surface" : ""}`} key={columnKey}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate">{columnKey.startsWith("custom:") ? customFieldDefinitions.find((field) => `custom:${field.key}` === columnKey)?.label ?? columnKey.slice(7) : columnKey === "action" ? "Action" : inventoryColumnLabels[columnKey as InventoryColumnKey]}</span>
-                      {columnKey !== "action" && columnKey !== "status" && sortLinks?.[columnKey as SortKey] ? <button className="shrink-0" onClick={(event) => { event.stopPropagation(); setOpenSortKey((current) => current === columnKey ? null : columnKey as SortKey); }} type="button"><ChevronDown className="h-3.5 w-3.5" /></button> : null}
-                      {openSortKey === columnKey && sortLinks?.[columnKey as SortKey] ? <div className="absolute left-4 top-[calc(100%-0.35rem)] z-40 w-44 rounded-md border border-border bg-white py-2 text-sm normal-case text-ink shadow-xl"><Link className="block px-3 py-2 hover:bg-surface" href={sortLinks[columnKey as SortKey]!.asc}>A to Z</Link><Link className="block px-3 py-2 hover:bg-surface" href={sortLinks[columnKey as SortKey]!.desc}>Z to A</Link></div> : null}
+                      {columnKey === "image" || columnKey === "action" ? <span>{getExportColumnLabel(columnKey, customFieldDefinitions)}</span> : (
+                        <button
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left uppercase hover:text-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-accent"
+                          onClick={() => router.push(buildInventorySortHref(window.location.pathname, window.location.search, columnKey as SortKey, activeSort?.by === columnKey && activeSort.direction === "asc" ? "desc" : "asc"))}
+                          title={`Sort ${getExportColumnLabel(columnKey, customFieldDefinitions)} ${activeSort?.by === columnKey && activeSort.direction === "asc" ? "descending" : "ascending"}`}
+                          type="button"
+                        >
+                          <span className="truncate">{getExportColumnLabel(columnKey, customFieldDefinitions)}</span>
+                          {activeSort?.by === columnKey ? activeSort.direction === "asc" ? <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : <ArrowDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : <ArrowUpDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-50" />}
+                        </button>
+                      )}
                       <span className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-brand-accent" onDoubleClick={() => autoFitColumn(columnKey)} onMouseDown={(event) => { event.preventDefault(); setResizing({ key: columnKey, startX: event.clientX, startWidth: columnWidths[columnKey] ?? 180 }); }} />
                     </div>
                   </th>

@@ -20,6 +20,7 @@ export type SearchComboboxCategory = {
 
 type SearchComboboxProps = {
   preFiltered?: boolean;
+  emptyMessage?: string;
   categories?: SearchComboboxCategory[];
   className?: string;
   defaultValue?: string;
@@ -74,6 +75,7 @@ function renderHighlighted(label: string, query: string) {
 export function SearchCombobox({
   className,
   defaultValue = "",
+  emptyMessage = "No results found.",
   name = "q",
   onChange,
   placeholder,
@@ -200,7 +202,7 @@ export function SearchCombobox({
             </button>
           ))}
           {filteredSuggestions.length === 0 ? (
-            <p className="px-6 py-3 text-sm font-semibold text-muted-foreground">No results found.</p>
+            <p className="px-6 py-3 text-sm font-semibold text-muted-foreground">{emptyMessage}</p>
           ) : null}
         </div>, document.body
       ) : null}

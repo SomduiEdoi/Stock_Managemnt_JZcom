@@ -892,6 +892,7 @@ export function ServerInventoryControls({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <InstantFilterForm action={baseHref} className="relative flex-1 overflow-visible">
           <SearchCombobox
+            emptyMessage="No matching suggestions. Press Enter to search inventory."
             categories={[
               { label: "All", value: "ALL" },
               { label: "Brand", value: "BRAND" },
