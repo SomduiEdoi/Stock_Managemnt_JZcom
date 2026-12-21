@@ -13,7 +13,6 @@ import {
   canManageWarehouseForUser,
   hasRole,
 } from "@/lib/permissions";
-import { canTransitionAssetStatus, getManualStatusAction } from "@/lib/workflow-rules";
 import { WorkflowError } from "@/lib/workflow";
 
 const assetEditSelect = Prisma.validator<Prisma.AssetSelect>()({
@@ -89,6 +88,7 @@ export type AssetEditRecord = Prisma.AssetGetPayload<{
 }>;
 
 export type AssetEditOptions = {
+  canCorrectStatus?: boolean;
   brands: string[];
   categories: Array<{
     customFields: Array<{
@@ -145,6 +145,7 @@ export type AssetCreateResult =
   | { kind: "forbidden" };
 
 export type UpdateAssetInput = {
+  statusCorrectionReason?: string | null;
   condition?: AssetCondition;
   assetNo?: string | null;
   brand?: string | null;
@@ -392,24 +393,8 @@ async function generateStockCode(
   throw new WorkflowError("Unable to generate stock code.", 409, "STOCK_CODE_EXHAUSTED");
 }
 
-function editableStatuses(currentStatus: AssetStatus) {
-  return currentStatus === AssetStatus.REQUEST
-    ? [
-        AssetStatus.REQUEST,
-        AssetStatus.READY,
-        AssetStatus.BORROW,
-        AssetStatus.USING,
-        AssetStatus.SOLD,
-      ]
-    : [
-        AssetStatus.READY,
-        AssetStatus.BORROW,
-        AssetStatus.USING,
-        AssetStatus.SOLD,
-        AssetStatus.FAIL,
-        AssetStatus.LOST,
-        AssetStatus.NEED_CHECK,
-      ];
+function editableStatuses(currentStatus: AssetStatus, canCorrectStatus: boolean) {
+  return canCorrectStatus ? [currentStatus, ...Object.values(AssetStatus).filter((status) => status !== currentStatus)] : [currentStatus];
 }
 
 async function getAssetEditOptions(user: CurrentUser, currentStatus: AssetStatus) {
@@ -544,7 +529,8 @@ async function getAssetEditOptions(user: CurrentUser, currentStatus: AssetStatus
       typeName: model.typeName,
       warehouseCode: model.warehouse.code,
     })),
-    statuses: editableStatuses(currentStatus),
+    canCorrectStatus: hasRole(user, "ADMIN") || hasRole(user, "STOREMAN"),
+    statuses: editableStatuses(currentStatus, hasRole(user, "ADMIN") || hasRole(user, "STOREMAN")),
     types: uniqueTypes,
   };
 }
@@ -830,6 +816,8 @@ export async function updateAssetForUser(
           condition: true,
           id: true,
           serialNo: true,
+          stockCode: true,
+          requestLockedById: true,
           status: true,
         },
         where: { id: assetId },
@@ -849,26 +837,26 @@ export async function updateAssetForUser(
         );
       }
 
-      if (
-        input.status === AssetStatus.REQUEST &&
-        asset.status !== AssetStatus.REQUEST
-      ) {
-        throw new WorkflowError(
-          "REQUEST status must be created by request flow.",
-          409,
-          "REQUEST_STATUS_RESTRICTED",
-        );
-      }
-
-      if (
-        input.status !== asset.status &&
-        !canTransitionAssetStatus(asset.status, input.status)
-      ) {
-        throw new WorkflowError(
-          `Cannot change ${asset.serialNo ?? asset.id} from ${asset.status} to ${input.status}.`,
-          409,
-          "INVALID_STATUS_TRANSITION",
-        );
+      const isStatusCorrection = input.status !== asset.status;
+      const correctionReason = cleanText(input.statusCorrectionReason);
+      if (isStatusCorrection) {
+        if (!hasRole(user, "ADMIN") && !hasRole(user, "STOREMAN")) throw new WorkflowError("Only Admin or the warehouse Storeman can correct an asset status.", 403, "STATUS_CORRECTION_FORBIDDEN");
+        if (!correctionReason || correctionReason.length > 2000) throw new WorkflowError("A correction reason (1-2000 characters) is required.", 400, "CORRECTION_REASON_REQUIRED");
+        const linkedTransaction = await tx.transactionItem.findFirst({
+          where: {
+            assetId: asset.id,
+            transaction: { workflowStatus: { notIn: ["CANCELLED", "REJECTED"] } },
+            OR: [
+              { transaction: { workflowStatus: { in: ["PENDING", "IN_PROGRESS"] } } },
+              { toStatus: AssetStatus.SOLD, dispatchedAt: { not: null } },
+              { toStatus: AssetStatus.SOLD, transaction: { workflowStatus: "COMPLETED" } },
+              { toStatus: { in: [AssetStatus.BORROW, AssetStatus.USING] }, dispatchedAt: { not: null }, returnedAt: null },
+            ],
+          },
+          select: { id: true },
+        });
+        const reservation = await tx.assetReservation.findFirst({ where: { assetId: asset.id }, select: { id: true } });
+        if (asset.requestLockedById || linkedTransaction || reservation) throw new WorkflowError("This asset has a sale or active request. Resolve the transaction before correcting its status.", 409, "STATUS_CORRECTION_TRANSACTION_CONFLICT");
       }
 
 
@@ -909,6 +897,7 @@ export async function updateAssetForUser(
       const nextQuantity = trackMethod === AssetTrackMethod.QUANTITY
         ? requireNonnegativeAssetQuantity(input.quantity)
         : 1;
+      if (isStatusCorrection && input.status === AssetStatus.READY && nextQuantity < 1) throw new WorkflowError("Ready stock must have a quantity of at least 1.", 400, "CORRECTION_QUANTITY_REQUIRED");
 
       if (serialNo) {
         const duplicateSerial = await tx.asset.findFirst({
@@ -962,11 +951,14 @@ export async function updateAssetForUser(
       if (input.status !== asset.status) {
         await tx.assetStatusHistory.create({
           data: {
-            actionType: getManualStatusAction(asset.status, input.status),
+            actionType: AssetActionType.STATUS_CHANGE,
             assetId: asset.id,
             changedById: user.id,
             fromStatus: asset.status,
-            note,
+            note: `[Status correction: ${asset.status} -> ${input.status}] ${correctionReason}`,
+            previousQuantity: asset.assetQuantity,
+            newQuantity: nextQuantity,
+            stockCode: asset.stockCode,
             toStatus: input.status,
           },
         });
