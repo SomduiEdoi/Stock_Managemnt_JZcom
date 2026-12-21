@@ -17,7 +17,6 @@ import {
   getWarehouseInventoryForUser,
   normalizeWarehouseInventoryFilters,
   type WarehouseInventoryFilters,
-  type InventorySortBy,
 } from "@/lib/warehouse-inventory";
 import { assetStatusLabels } from "@/lib/status-style";
 import { isDatabaseUnavailableError } from "@/lib/prisma-errors";
@@ -69,45 +68,16 @@ function buildPageHref(warehouseCode: string, page: number, filters: WarehouseIn
   appendValues(params, "type", filters.types);
   appendValues(params, "status", filters.statuses);
   appendValues(params, "condition", filters.conditions ?? []);
-  params.set("sort", filters.sortBy);
-  params.set("dir", filters.sortDirection);
+  if (filters.explicitSort) {
+    params.set("sort", filters.sortBy);
+    params.set("dir", filters.sortDirection);
+  }
+  if (filters.favoriteOnly) params.set("favorite", "1");
   params.set("page", String(page));
 
   return `${baseHref(warehouseCode)}?${params.toString()}`;
 }
 
-function buildSortLinks(warehouseCode: string, filters: WarehouseInventoryFilters) {
-  const keys: InventorySortBy[] = [
-    "serialNo",
-    "model",
-    "category",
-    "type",
-    "brand",
-    "stockCode",
-    "availability",
-    "status",
-  ];
-
-  return Object.fromEntries(
-    keys.map((sortKey) => [
-      sortKey,
-      {
-        asc: buildPageHref(warehouseCode, 1, {
-          ...filters,
-          page: 1,
-          sortBy: sortKey,
-          sortDirection: "asc",
-        }),
-        desc: buildPageHref(warehouseCode, 1, {
-          ...filters,
-          page: 1,
-          sortBy: sortKey,
-          sortDirection: "desc",
-        }),
-      },
-    ]),
-  );
-}
 
 function MetricCard({ detail, icon: Icon, label, tone, value }: MetricCardProps) {
   return (
@@ -244,8 +214,8 @@ export async function WarehouseInventoryPage({ warehouseCode, searchParams }: Wa
           brands: filters.brands,
           categories: filters.categories,
           search: filters.search,
-          sortBy: filters.sortBy,
-          sortDirection: filters.sortDirection,
+          sortBy: filters.explicitSort ? filters.sortBy : "",
+          sortDirection: filters.explicitSort ? filters.sortDirection : "",
           statuses: filters.statuses,
           conditions: filters.conditions,
           types: filters.types,
@@ -256,7 +226,7 @@ export async function WarehouseInventoryPage({ warehouseCode, searchParams }: Wa
       />
 
       <RequestableInventoryTable
-        activeSort={{ by: filters.sortBy, direction: filters.sortDirection }}
+        activeSort={filters.explicitSort ? { by: filters.sortBy, direction: filters.sortDirection } : undefined}
         canChangeStatus={canChangeAssetStatusForUser(user, result.warehouse.code)}
         canRecommend={canChangeAssetStatusForUser(user, result.warehouse.code)}
         canDelete={canDeleteAssetsForUser(user, result.warehouse.code)}
@@ -267,7 +237,6 @@ export async function WarehouseInventoryPage({ warehouseCode, searchParams }: Wa
         categoryName={selectedCategory?.name}
         customFieldDefinitions={exportCustomFields.map((field) => ({ key: field.key, label: field.label, unit: field.unit }))}
         rows={result.rows}
-        sortLinks={buildSortLinks(result.warehouse.code, filters)}
       />
       <Pagination warehouseCode={result.warehouse.code} filters={filters} page={filters.page} totalPages={result.totalPages} />
     </div>

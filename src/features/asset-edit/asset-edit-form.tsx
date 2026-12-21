@@ -8,6 +8,7 @@ import { AssetConditionBadge } from "@/components/assets/asset-condition-badge";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronRight,
   ImagePlus,
@@ -15,6 +16,7 @@ import {
   Package,
   Save,
   Trash2,
+  X,
 } from "lucide-react";
 import type { AssetEditOptions, AssetEditRecord } from "@/lib/asset-edit";
 import { CreatableDropdown } from "@/components/form/creatable-dropdown";
@@ -70,6 +72,7 @@ type AssetEditFieldKey =
   | "quantity"
   | "serialNo"
   | "status"
+  | "statusCorrectionReason"
   | "typeName";
 
 type AssetEditFieldErrors = Partial<Record<AssetEditFieldKey | `custom:${string}`, string>>;
@@ -325,6 +328,9 @@ export function AssetEditForm(props: AssetEditFormProps) {
       : props.template ? { ...toFormState(props.template), condition: AssetCondition.USED, quantity: "", serialNo: "", status: AssetStatus.READY, customFields: { ...toFormState(props.template).customFields, ...Object.fromEntries((options.categories.find((category) => category.name === props.template?.assetModel.category?.name)?.customFields ?? []).filter((field) => field.key.toLowerCase() === "used").map((field) => [field.key, "USED"])) } } : createFormState(initialWarehouseCode ?? "SERVER"),
   );
   const [isSaving, setIsSaving] = useState(false);
+  const [statusCorrectionReason, setStatusCorrectionReason] = useState("");
+  const [isCorrectionDialogOpen, setIsCorrectionDialogOpen] = useState(false);
+  const isStatusCorrection = Boolean(asset && asset.status !== form.status);
 
   function setField<Key extends keyof AssetEditFormState>(
     key: Key,
@@ -379,15 +385,29 @@ export function AssetEditForm(props: AssetEditFormProps) {
     event.target.value = "";
   }
 
-  async function handleSave() {
+  function handleSave() {
+    if (isSaving) return;
+    if (isStatusCorrection) {
+      setError(null);
+      setFieldErrors((current) => ({ ...current, statusCorrectionReason: undefined }));
+      setIsCorrectionDialogOpen(true);
+      return;
+    }
+    void submitSave();
+  }
+
+  async function submitSave() {
     setError(null);
 
     const nextFieldErrors = validateAssetForm(form, trackMethod, selectedCategory?.customFields ?? []);
+    if (isStatusCorrection && !statusCorrectionReason.trim()) nextFieldErrors.statusCorrectionReason = "Correction reason is required.";
+    if (isStatusCorrection && statusCorrectionReason.trim().length > 2000) nextFieldErrors.statusCorrectionReason = "Correction reason must be 2000 characters or fewer.";
     const invalidFields = Object.values(nextFieldErrors);
 
     if (invalidFields.length > 0) {
-      const message = `Please fix these fields:\n${invalidFields.map((field) => `- ${field}`).join("\n")}`;
       setFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.statusCorrectionReason) return;
+      const message = `Please fix these fields:\n${invalidFields.map((field) => `- ${field}`).join("\n")}`;
       setError(message);
       window.alert(message);
       return;
@@ -417,6 +437,7 @@ export function AssetEditForm(props: AssetEditFormProps) {
           quantity: isQuantityAsset ? Number.parseInt(form.quantity, 10) : null,
           serialNo: isQuantityAsset ? null : form.serialNo,
           status: form.status,
+          ...(isStatusCorrection ? { statusCorrectionReason: statusCorrectionReason.trim() } : {}),
           typeName: form.typeName,
         }),
         headers: { "Content-Type": "application/json" },
@@ -437,6 +458,7 @@ export function AssetEditForm(props: AssetEditFormProps) {
         throw new Error("Asset saved but no asset id was returned.");
       }
 
+      setIsCorrectionDialogOpen(false);
       router.push(`/dashboard/assets/${nextAssetId}`);
       router.refresh();
     } catch (caught) {
@@ -803,6 +825,7 @@ export function AssetEditForm(props: AssetEditFormProps) {
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           <Field error={fieldErrors.status} label="Current Status" required>
             <SearchableDropdown
+              ariaLabel="Current Status"
               onChange={(value) => setField("status", value as AssetStatus)}
               options={options.statuses.map((status) => ({ label: status, value: status }))}
               placeholder="Select status"
@@ -851,6 +874,43 @@ export function AssetEditForm(props: AssetEditFormProps) {
           </Field>
         </div>
       </section>
+      {isCorrectionDialogOpen && isStatusCorrection && asset && options.canCorrectStatus ? createPortal(
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/45 p-4"
+          onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) setIsCorrectionDialogOpen(false); }}
+        >
+          <div
+            aria-labelledby="status-correction-title"
+            aria-modal="true"
+            className="w-full max-w-lg rounded-md border border-border bg-white shadow-xl"
+            onKeyDown={(event) => { if (event.key === "Escape" && !isSaving) setIsCorrectionDialogOpen(false); }}
+            role="dialog"
+          >
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              <h2 className="text-lg font-bold text-navy" id="status-correction-title">Confirm status correction</h2>
+              <button aria-label="Close" className="rounded-md p-1 text-muted-foreground hover:bg-surface" disabled={isSaving} onClick={() => setIsCorrectionDialogOpen(false)} type="button"><X className="h-5 w-5" /></button>
+            </div>
+            <form className="space-y-4 p-5" onSubmit={(event) => { event.preventDefault(); if (!isSaving) void submitSave(); }}>
+              <p className="text-sm text-ink">{asset.status} <span aria-hidden="true">→</span> {form.status}</p>
+              <Field error={fieldErrors.statusCorrectionReason} label="Status Correction Reason" required>
+                <Textarea
+                  aria-label="Status Correction Reason"
+                  autoFocus
+                  maxLength={2000}
+                  onChange={(event) => { setStatusCorrectionReason(event.target.value); setFieldErrors((current) => ({ ...current, statusCorrectionReason: undefined })); }}
+                  required
+                  value={statusCorrectionReason}
+                />
+              </Field>
+              {error ? <p className="text-sm font-semibold text-status-fail" role="alert">{error}</p> : null}
+              <div className="flex justify-end gap-2 border-t border-border pt-4">
+                <button className="h-10 rounded-md border border-border px-4 text-sm font-bold text-navy hover:bg-surface" disabled={isSaving} onClick={() => setIsCorrectionDialogOpen(false)} type="button">Cancel</button>
+                <button className="inline-flex h-10 items-center gap-2 rounded-md bg-navy px-4 text-sm font-bold text-white disabled:opacity-60" disabled={isSaving} type="submit">{isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>, document.body
+      ) : null}
     </div>
   );
 }

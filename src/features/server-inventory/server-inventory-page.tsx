@@ -49,14 +49,6 @@ function formatNumber(value: number) {
   return value.toLocaleString("en-US");
 }
 
-type InventorySortKey =
-  | "brand"
-  | "category"
-  | "model"
-  | "serialNo"
-  | "status"
-  | "stockCode"
-  | "type";
 
 function appendValues(params: URLSearchParams, key: string, values: string[]) {
   values.forEach((value) => params.append(key, value));
@@ -74,44 +66,16 @@ function buildServerPageHref(page: number, filters: ServerInventoryFilters) {
   appendValues(params, "type", filters.types);
   appendValues(params, "status", filters.statuses);
   appendValues(params, "condition", filters.conditions ?? []);
-  params.set("sort", filters.sortBy);
-  params.set("dir", filters.sortDirection);
+  if (filters.explicitSort) {
+    params.set("sort", filters.sortBy);
+    params.set("dir", filters.sortDirection);
+  }
+  if (filters.favoriteOnly) params.set("favorite", "1");
   params.set("page", String(page));
 
   return `/dashboard/server?${params.toString()}`;
 }
 
-function buildServerSortLinks(filters: ServerInventoryFilters) {
-  const keys: InventorySortKey[] = [
-    "model",
-    "brand",
-    "category",
-    "type",
-    "stockCode",
-    "serialNo",
-    "status",
-  ];
-
-  return Object.fromEntries(
-    keys.map((sortKey) => [
-      sortKey,
-      {
-        asc: buildServerPageHref(1, {
-          ...filters,
-          page: 1,
-          sortBy: sortKey,
-          sortDirection: "asc",
-        }),
-        desc: buildServerPageHref(1, {
-          ...filters,
-          page: 1,
-          sortBy: sortKey,
-          sortDirection: "desc",
-        }),
-      },
-    ]),
-  ) as Partial<Record<InventorySortKey, { asc: string; desc: string }>>;
-}
 
 function MetricCard({ detail, icon: Icon, label, tone, value }: MetricCardProps) {
   return (
@@ -279,8 +243,8 @@ export default async function ServerInventoryPage({
           brands: filters.brands,
           categories: filters.categories,
           search: filters.search,
-          sortBy: filters.sortBy,
-          sortDirection: filters.sortDirection,
+          sortBy: filters.explicitSort ? filters.sortBy : "",
+          sortDirection: filters.explicitSort ? filters.sortDirection : "",
           statuses: filters.statuses,
           conditions: filters.conditions,
           types: filters.types,
@@ -294,7 +258,7 @@ export default async function ServerInventoryPage({
       />
 
       <RequestableInventoryTable
-        activeSort={{ by: filters.sortBy, direction: filters.sortDirection }}
+        activeSort={filters.explicitSort ? { by: filters.sortBy, direction: filters.sortDirection } : undefined}
         canChangeStatus={canChangeAssetStatusForUser(user, "SERVER")}
         canRecommend={canChangeAssetStatusForUser(user, "SERVER")}
         canDelete={canDeleteAssetsForUser(user, "SERVER")}
@@ -305,7 +269,6 @@ export default async function ServerInventoryPage({
         categoryName={selectedCategory?.name}
         customFieldDefinitions={exportCustomFields.map((field) => ({ key: field.key, label: field.label, unit: field.unit }))}
         rows={result.rows}
-        sortLinks={buildServerSortLinks(filters)}
       />
       <Pagination
         filters={filters}

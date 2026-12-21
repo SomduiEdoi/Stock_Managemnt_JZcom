@@ -16,6 +16,7 @@ const nullableString = (max: number) =>
   z.string().trim().max(max).optional().nullable();
 
 const updateAssetSchema = z.object({
+  statusCorrectionReason: nullableString(2000),
   assetNo: nullableString(255),
   brand: nullableString(255),
   customFields: z.record(z.string(), nullableString(2000)).optional().default({}),

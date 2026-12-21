@@ -2,6 +2,8 @@ import { AssetStatus, Prisma } from "@prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 import { getAvailabilityByAssetId } from "@/lib/asset-availability";
 import { db } from "@/lib/db";
+import { parseInventorySortBy, sortInventoryRows, type InventorySortBy, type InventorySortDirection } from "./inventory-sort";
+export type { InventorySortBy, InventorySortDirection } from "./inventory-sort";
 import { canViewWarehouseForUser } from "@/lib/permissions";
 
 export const serverInventoryStatusOptions = [
@@ -15,8 +17,6 @@ export const serverInventoryStatusOptions = [
   AssetStatus.NEED_CHECK,
 ] as const satisfies readonly AssetStatus[];
 
-export type InventorySortBy = "availability" | "brand" | "category" | "model" | "serialNo" | "status" | "stockCode" | "type";
-export type InventorySortDirection = "asc" | "desc";
 
 export type InventoryCategoryCustomField = {
   dataType: "TEXT" | "NUMBER" | "DROPDOWN" | "BOOLEAN";
@@ -48,6 +48,7 @@ export type ServerInventoryFilters = {
   pageSize: number;
   search: string;
   sortBy: InventorySortBy;
+  explicitSort?: boolean;
   sortDirection: InventorySortDirection;
   statuses: AssetStatus[];
   conditions?: Array<"NEW" | "USED">;
@@ -134,38 +135,13 @@ function parsePage(value: string | undefined) {
 }
 
 function parseSortBy(value: string | undefined): InventorySortBy {
-  const allowed = ["availability", "brand", "category", "model", "serialNo", "status", "stockCode", "type"] as const;
-
-  return allowed.includes(value as InventorySortBy) ? (value as InventorySortBy) : defaultFilters.sortBy;
+  return parseInventorySortBy(value);
 }
 
 function parseSortDirection(value: string | undefined): InventorySortDirection {
   return value === "desc" ? "desc" : defaultFilters.sortDirection;
 }
 
-function buildInventoryOrderBy(filters: ServerInventoryFilters): Prisma.AssetOrderByWithRelationInput[] {
-  const direction = filters.sortDirection;
-
-  switch (filters.sortBy) {
-    case "availability":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { assetQuantity: direction }, { updatedAt: "desc" }];
-    case "brand":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { assetModel: { brand: direction } }, { updatedAt: "desc" }];
-    case "category":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { assetModel: { category: { name: direction } } }, { updatedAt: "desc" }];
-    case "serialNo":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { serialNo: direction }, { updatedAt: "desc" }];
-    case "status":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { status: direction }, { updatedAt: "desc" }];
-    case "stockCode":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { stockCode: direction }, { updatedAt: "desc" }];
-    case "type":
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { assetModel: { typeName: direction } }, { updatedAt: "desc" }];
-    case "model":
-    default:
-      return [{ isRecommended: "desc" }, { recommendedAt: "asc" }, { assetModel: { name: direction } }, { updatedAt: "desc" }];
-  }
-}
 
 function containsText(search: string) {
   return {
@@ -245,6 +221,7 @@ export function normalizeServerInventoryFilters(
     pageSize: defaultFilters.pageSize,
     search: firstParam(searchParams.q)?.trim() ?? defaultFilters.search,
     sortBy: parseSortBy(firstParam(searchParams.sort)),
+    explicitSort: Boolean(firstParam(searchParams.sort)),
     sortDirection: parseSortDirection(firstParam(searchParams.dir)),
     statuses,
     conditions: cleanValues(arrayParam(searchParams.condition)).filter((value): value is "NEW" | "USED" => value === "NEW" || value === "USED"),
@@ -383,13 +360,13 @@ export async function getServerInventoryForUser(
 
   const where = buildServerInventoryWhere(filters, user.id);
   const skip = (filters.page - 1) * filters.pageSize;
+  // Computed stock and custom specifications must be sorted before slicing pages.
   const [filterOptions, metrics, rawRows, total] = await Promise.all([
     getServerFilterOptions(),
     getServerMetrics(baseWhere),
     db.asset.findMany({
-      orderBy: buildInventoryOrderBy(filters),
+      orderBy: { id: "asc" },
       select: serverAssetSelect,
-      ...(allRows ? {} : { skip, take: filters.pageSize }),
       where,
     }),
     db.asset.count({ where }),
@@ -405,13 +382,14 @@ export async function getServerInventoryForUser(
       totalQuantity: availability?.totalQuantity ?? 1,
     };
   });
+  const sortedRows = sortInventoryRows(rows, filters.sortBy, filters.sortDirection, !filters.explicitSort);
 
   return {
     canView,
     filterOptions,
     filters,
     metrics,
-    rows,
+    rows: allRows ? sortedRows : sortedRows.slice(skip, skip + filters.pageSize),
     total,
     totalPages: Math.max(1, Math.ceil(total / filters.pageSize)),
   };
